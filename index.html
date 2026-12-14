@@ -178,7 +178,17 @@
     }
     .search-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
+    }
+    .search-row input[type="text"] {
+      flex: 2;
+      min-width: 190px;
+    }
+    .search-row select {
+      flex: 1;
+      min-width: 170px;
+      width: auto;
     }
     .scaler-row {
       display: flex;
@@ -564,8 +574,15 @@
         <div class="card">
           <div class="controls-grid">
             <div class="search-row">
-              <input type="text" id="recipe-search" placeholder="Keresés receptre vagy alapanyagra (pl. csirkepaprikás, gulyás, csirke)..." oninput="renderRecipes()" />
-              <button class="btn btn-accent" onclick="searchOnlineRecipes()">🌐 Online keresés</button>
+              <input type="text" id="recipe-search" placeholder="Keresés receptre vagy alapanyagra (pl. csirkepaprikás, gulyás, lecsó)..." oninput="renderRecipes()" onkeydown="if(event.key==='Enter') searchOnlineRecipes()" />
+              <select id="recipe-site-select" title="Receptoldal kiválasztása">
+                <option value="">Minden magyar receptoldal</option>
+                <option value="site:nosalty.hu">NoSalty (nosalty.hu)</option>
+                <option value="site:mindmegette.hu">Mindmegette (mindmegette.hu)</option>
+                <option value="site:streetkitchen.hu">Street Kitchen (streetkitchen.hu)</option>
+                <option value="site:cookpad.com/hu">Cookpad HU (cookpad.com/hu)</option>
+              </select>
+              <button class="btn btn-accent" onclick="searchOnlineRecipes()">🔍 Google receptkeresés</button>
             </div>
 
             <div class="scaler-row">
@@ -602,12 +619,11 @@
           </div>
 
           <div class="cat-pills" id="category-pills">
-            <button class="pill active" data-cat="Magyaros" onclick="setCategory('Magyaros')">🇭🇺 Magyaros ételek</button>
-            <button class="pill" data-cat="Összes" onclick="setCategory('Összes')">Összes recept</button>
+            <button class="pill active" data-cat="Összes" onclick="setCategory('Összes')">Összes saját recept</button>
+            <button class="pill" data-cat="Magyaros" onclick="setCategory('Magyaros')">🇭🇺 Magyaros</button>
             <button class="pill" data-cat="Főétel" onclick="setCategory('Főétel')">Főételek</button>
             <button class="pill" data-cat="Leves" onclick="setCategory('Leves')">Levesek</button>
             <button class="pill" data-cat="Gyors" onclick="setCategory('Gyors')">Gyors (30 perc)</button>
-            <button class="pill" data-cat="Online" onclick="setCategory('Online')">🌐 Internetes találatok</button>
           </div>
         </div>
 
@@ -622,7 +638,7 @@
           </div>
         </details>
 
-        <div id="online-status" style="margin-bottom:10px; font-size:0.86rem; color:var(--accent); font-weight:600;"></div>
+        <div id="online-status" style="margin-bottom:12px;"></div>
         <div class="recipe-grid" id="recipe-grid"></div>
       </section>
 
@@ -778,7 +794,20 @@
   <div class="modal" id="detail-modal-body"></div>
 </div>
 
+<!-- Üzenet ablak (alert helyett) -->
+<div class="modal-backdrop" id="msg-modal">
+  <div class="modal" style="max-width: 400px; text-align: center;">
+    <p id="msg-modal-text" style="font-size: 0.95rem; font-weight: 600; margin-bottom: 16px;"></p>
+    <button class="btn btn-primary" style="width: 100%;" onclick="document.getElementById('msg-modal').classList.remove('open')">Rendben</button>
+  </div>
+</div>
+
 <script>
+  function showMessage(text) {
+    document.getElementById("msg-modal-text").textContent = text;
+    document.getElementById("msg-modal").classList.add("open");
+  }
+
   // 1. Magyar üzletláncok
   const STORES = [
     { id: "lidl", name: "Lidl", color: "#0050aa" },
@@ -997,8 +1026,8 @@
         { name: "Füstölt kolbász", qty: 0.15, unit: "kg" }
       ],
       steps: "1. A csuszatésztát sós vízben kifőzzük.\n2. Közben a felkockázott füstölt húst/kolbászt ropogósra pirítjuk.\n3. A forró tésztát összeforgatjuk a túróval, tejföllel és a zsírjával, majd a tetejére szórjuk a ropogós feltétet."
-    }
-  ];
+  // 4. Üres alapértelmezett receptlista (csak a felhasználó saját receptjei jelennek meg)
+  const DEFAULT_RECIPES = [];
 
   // 5. Bolti akciók mintakészlete mind a 11 lánchoz
   const PROMOS = [
@@ -1018,7 +1047,7 @@
   // Állapot (localStorage mentéssel)
   let state = {
     activeTab: "recipes",
-    selectedCategory: "Magyaros",
+    selectedCategory: "Összes",
     servings: 2,
     days: 1,
     activeStores: JSON.parse(localStorage.getItem("brt_stores")) || STORES.map(s => s.id),
@@ -1123,13 +1152,12 @@
   // Receptek megjelenítése
   function renderRecipes() {
     const query = document.getElementById("recipe-search").value.trim().toLowerCase();
-    const allRecipes = [...state.customRecipes, ...DEFAULT_RECIPES, ...state.onlineRecipes];
+    const allRecipes = [...state.customRecipes, ...DEFAULT_RECIPES];
     const totalPortions = state.servings * state.days;
 
     const filtered = allRecipes.filter(r => {
       if (recipeHasExcludedIngredient(r)) return false;
-      if (state.selectedCategory === "Online" && !r.isOnline) return false;
-      if (state.selectedCategory !== "Összes" && state.selectedCategory !== "Online") {
+      if (state.selectedCategory !== "Összes") {
         const tags = r.tags || [r.category];
         if (!tags.includes(state.selectedCategory)) return false;
       }
@@ -1143,8 +1171,19 @@
 
     const grid = document.getElementById("recipe-grid");
     if (!filtered.length) {
-      grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; color:var(--muted);">
-        Nincs a szűrésnek megfelelő recept. Próbáld meg módosítani a tiltólistát, vagy kattints az <strong>Online keresés</strong> gombra!
+      const hasAnyCustom = state.customRecipes.length > 0;
+      grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:24px;">
+        <div style="font-size:2rem; margin-bottom:8px;">🔎</div>
+        <div style="font-weight:700; font-size:1rem; margin-bottom:6px;">
+          ${hasAnyCustom ? "Nincs a szűrésnek megfelelő mentett recept." : "Még nincs mentett recept a tervezőben."}
+        </div>
+        <p style="font-size:0.86rem; color:var(--muted); max-width:520px; margin:0 auto 14px;">
+          Írj be egy ételnevet vagy alapanyagot fent, és kattints a <strong>🔍 Google receptkeresés</strong> gombra (a tiltólistád elemeit automatikusan kizárja a keresésből), vagy rögzítsd a megtalált receptet!
+        </p>
+        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+          <button class="btn btn-accent" onclick="searchOnlineRecipes()">🔍 Keresés Google-lel</button>
+          <button class="btn btn-primary" onclick="openCustomRecipeModal()">+ Saját recept mentése</button>
+        </div>
       </div>`;
       return;
     }
@@ -1160,7 +1199,7 @@
         <div class="recipe-card">
           <div class="recipe-thumb">
             ${r.image ? `<img src="${r.image}" alt="${r.title}" />` : (r.icon || "🍽️")}
-            <span class="recipe-tag">${r.category} • ${r.time || "40 perc"}</span>
+            <span class="recipe-tag">${r.category} • ${r.time || "45 perc"}</span>
           </div>
           <div class="recipe-body">
             <div>
@@ -1178,60 +1217,65 @@
     }).join("");
   }
 
-  // Online receptkeresés (TheMealDB API magyar-angol kulcsszófordítással)
-  const HU_EN_DICT = {
-    "csirke": "chicken", "csirkepaprikás": "paprika chicken", "gulyás": "goulash",
-    "marha": "beef", "sertés": "pork", "hal": "fish", "tészta": "pasta",
-    "krumpli": "potato", "burgonya": "potato", "leves": "soup", "sütemény": "cake",
-    "palacsinta": "pancake", "rizs": "rice", "saláta": "salad", "tojás": "egg"
-  };
+  // Google Search alapú receptkereső a tiltólista negatív kulcsszavaival
+  function buildGoogleRecipeUrl(queryText, siteFilter = "") {
+    const allExclItems = EXCLUSION_CATEGORIES.flatMap(c => c.items);
+    const negativeTerms = state.exclusions
+      .map(id => {
+        const found = allExclItems.find(i => i.id === id);
+        if (!found) return "";
+        const primaryWord = found.synonyms[0].trim();
+        return primaryWord.includes(" ") ? `-"${primaryWord}"` : `-${primaryWord}`;
+      })
+      .filter(Boolean);
 
-  async function searchOnlineRecipes() {
-    const raw = document.getElementById("recipe-search").value.trim().toLowerCase();
+    const parts = [
+      siteFilter,
+      queryText,
+      "recept",
+      ...negativeTerms
+    ].filter(Boolean);
+
+    return `https://www.google.com/search?q=${encodeURIComponent(parts.join(" "))}`;
+  }
+
+  function searchOnlineRecipes() {
+    const rawQuery = document.getElementById("recipe-search").value.trim();
+    const siteFilter = document.getElementById("recipe-site-select").value;
     const statusEl = document.getElementById("online-status");
-    const term = HU_EN_DICT[raw] || raw || "chicken";
-    statusEl.textContent = `Internetes receptek keresése („${term}”)...`;
 
-    try {
-      const res = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(term)}`);
-      const data = await res.json();
-      if (!data.meals) {
-        statusEl.textContent = `Nem található internetes találat erre: „${raw || term}”.`;
-        return;
-      }
+    const googleUrl = buildGoogleRecipeUrl(rawQuery, siteFilter);
+    const nosaltyUrl = buildGoogleRecipeUrl(rawQuery, "site:nosalty.hu");
+    const mindmegetteUrl = buildGoogleRecipeUrl(rawQuery, "site:mindmegette.hu");
+    const streetkitchenUrl = buildGoogleRecipeUrl(rawQuery, "site:streetkitchen.hu");
 
-      state.onlineRecipes = data.meals.slice(0, 8).map(m => {
-        const ings = [];
-        for (let i = 1; i <= 20; i++) {
-          const name = m[`strIngredient${i}`];
-          const measure = m[`strMeasure${i}`];
-          if (name && name.trim()) {
-            ings.push({ name: name.trim(), qty: 1, unit: measure ? measure.trim() : "adag" });
-          }
-        }
-        return {
-          id: "online-" + m.idMeal,
-          title: `${m.strMeal} (${m.strArea || "Nemzetközi"})`,
-          category: "Online",
-          tags: ["Online", "Főétel"],
-          time: "45 perc",
-          servings: 4,
-          image: m.strMealThumb,
-          isOnline: true,
-          ingredients: ings,
-          steps: m.strInstructions || "Lásd az összetevők listáját."
-        };
-      });
+    window.open(googleUrl, "_blank", "noopener,noreferrer");
 
-      statusEl.textContent = `${state.onlineRecipes.length} internetes recept betöltve.`;
-      setCategory("Online");
-    } catch (e) {
-      statusEl.textContent = "Hiba az online receptkeresés során (ellenőrizd az internetkapcsolatot).";
-    }
+    const exclInfo = state.exclusions.length
+      ? ` • Tiltott összetevők kizárva (${state.exclusions.length} db)`
+      : "";
+
+    statusEl.innerHTML = `
+      <div class="card" style="border-left: 4px solid var(--accent); background: #eff6ff; margin-bottom: 0;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <div style="font-weight:700; color:var(--text);">
+            🔍 Google receptkeresés megnyitva: „${rawQuery || "recept"}”${exclInfo}
+          </div>
+          <button class="btn btn-sm" onclick="document.getElementById('online-status').innerHTML=''">✕</button>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <a href="${googleUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-accent btn-sm" style="text-decoration:none;">🌐 Google találatok</a>
+          <a href="${nosaltyUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="text-decoration:none;">NoSalty</a>
+          <a href="${mindmegetteUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="text-decoration:none;">Mindmegette</a>
+          <a href="${streetkitchenUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="text-decoration:none;">Street Kitchen</a>
+          <button class="btn btn-primary btn-sm" onclick="openCustomRecipeModal('${rawQuery.replace(/'/g, "\\'")}')">+ Megtalált recept mentése</button>
+        </div>
+      </div>
+    `;
   }
 
   function openRecipeDetail(id) {
-    const all = [...state.customRecipes, ...DEFAULT_RECIPES, ...state.onlineRecipes];
+    const all = [...state.customRecipes, ...DEFAULT_RECIPES];
     const r = all.find(x => x.id === id);
     if (!r) return;
     const ratio = (state.servings * state.days) / (r.servings || 4);
@@ -1258,7 +1302,12 @@
   }
 
   // Saját recept mentése
-  function openCustomRecipeModal() { document.getElementById("custom-modal").classList.add("open"); }
+  function openCustomRecipeModal(prefillTitle = "") {
+    if (prefillTitle) {
+      document.getElementById("cust-title").value = prefillTitle.charAt(0).toUpperCase() + prefillTitle.slice(1);
+    }
+    document.getElementById("custom-modal").classList.add("open");
+  }
   function closeCustomRecipeModal() { document.getElementById("custom-modal").classList.remove("open"); }
 
   function saveCustomRecipe() {
@@ -1268,7 +1317,7 @@
     const lines = document.getElementById("cust-ings").value.split("\n").map(l => l.trim()).filter(Boolean);
 
     if (!title || !lines.length) {
-      alert("Add meg az étel nevét és legalább egy hozzávalót!");
+      showMessage("Add meg az étel nevét és legalább egy hozzávalót!");
       return;
     }
 
@@ -1335,7 +1384,7 @@
   }
 
   function addRecipeToShopping(recipeId) {
-    const all = [...state.customRecipes, ...DEFAULT_RECIPES, ...state.onlineRecipes];
+    const all = [...state.customRecipes, ...DEFAULT_RECIPES];
     const r = all.find(x => x.id === recipeId);
     if (!r) return;
     const ratio = (state.servings * state.days) / (r.servings || 4);
@@ -1347,7 +1396,7 @@
 
     saveState();
     updateCartBadges();
-    alert(`„${r.title}” hozzávalói (${state.servings * state.days} adag) hozzáadva a bevásárlólistához!`);
+    showMessage(`„${r.title}” hozzávalói (${state.servings * state.days} adag) hozzáadva a bevásárlólistához!`);
   }
 
   function upsertShoppingItem(newItem) {
@@ -1669,7 +1718,7 @@
     });
     saveState();
     updateCartBadges();
-    alert(`„${p.name}” (${getStoreObj(p.store).name} akciós ár) hozzáadva a listához!`);
+    showMessage(`„${p.name}” (${getStoreObj(p.store).name} akciós ár) hozzáadva a listához!`);
   }
 
   function renderStores() {
@@ -1690,7 +1739,7 @@
   function toggleStore(id) {
     if (state.activeStores.includes(id)) {
       if (state.activeStores.length === 1) {
-        alert("Legalább egy boltnak aktívnak kell maradnia az ár-összehasonlításhoz!");
+        showMessage("Legalább egy boltnak aktívnak kell maradnia az ár-összehasonlításhoz!");
         return;
       }
       state.activeStores = state.activeStores.filter(x => x !== id);
